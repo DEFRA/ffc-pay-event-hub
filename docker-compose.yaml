@@ -8,6 +8,10 @@ services:
     depends_on:
       - ffc-pay-event-store-azurite
       - ffc-pay-event-hub-postgres
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       APPINSIGHTS_CLOUDROLE: ffc-pay-event-hub-local
       APPINSIGHTS_CONNECTIONSTRING: ${APPINSIGHTS_CONNECTIONSTRING}
@@ -34,9 +38,12 @@ services:
       POSTGRES_SCHEMA_NAME: ${POSTGRES_SCHEMA_NAME:-public}
       POSTGRES_USERNAME: ${POSTGRES_SCHEMA_USERNAME:-postgres}
       PROCESSING_ACTIVE: ${PROCESSING_ACTIVE:-true}
+      IGNORE_RETENTION_MESSAGES: ${IGNORE_RETENTION_MESSAGES:-false}
 
   ffc-pay-event-hub-postgres:
-    image: postgres:11.4-alpine
+    image: postgres:16.5-alpine
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ffc_pay_event_hub
       POSTGRES_PASSWORD: ppp
@@ -45,5 +52,7 @@ services:
   ffc-pay-event-store-azurite:
     image: mcr.microsoft.com/azure-storage/azurite:3.35.0
     command: "azurite --skipApiVersionCheck --blobHost 0.0.0.0"
+    security_opt:
+      - no-new-privileges:true
     labels:
       com.docker.compose.pay.role: ffc-pay-event-store-azurite

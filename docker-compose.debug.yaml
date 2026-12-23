@@ -1,3 +1,0 @@
-services:
-  ffc-pay-event-hub:
-    command: npm run start:debug

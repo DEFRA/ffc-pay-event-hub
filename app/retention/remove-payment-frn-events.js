@@ -1,19 +1,34 @@
-const db = require('../data')
+const { paymentFrnEvents } = require('../database')
 
-const removePaymentFRNEvents = async (agreementNumber, frn, schemeId, usesContractNumber, transaction) => {
-  const where = {
-    agreementNumber,
-    frn,
-    schemeId
-  }
+const removePaymentFRNEvents = async (
+  agreementNumber,
+  frn,
+  schemeId,
+  usesContractNumber,
+  correlationIds,
+  agreementNumbers,
+  transaction
+) => {
   if (usesContractNumber) {
-    delete where.agreementNumber
-    where.contractNumber = agreementNumber
+    if (!correlationIds.length || !agreementNumbers.length) {
+      return
+    }
+    await paymentFrnEvents(transaction ?? undefined)
+      .whereIn('correlationId', correlationIds)
+      .whereIn('agreementNumber', agreementNumbers)
+      .where({ frn, schemeId })
+      .del()
+
+    return
   }
-  await db.paymentFrnEvents.destroy({
-    where,
-    transaction
-  })
+
+  await paymentFrnEvents(transaction ?? undefined)
+    .where({
+      agreementNumber,
+      frn,
+      schemeId
+    })
+    .del()
 }
 
 module.exports = {

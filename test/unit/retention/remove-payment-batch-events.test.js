@@ -1,64 +1,145 @@
-const db = require('../../../app/data')
-const { removePaymentBatchEvents } = require('../../../app/retention/remove-payment-batch-events')
+const { createKnexMock } = require('../../helpers/mock-knex')
 
-jest.mock('../../../app/data', () => ({
-  paymentBatchEvents: {
-    destroy: jest.fn()
-  }
+const mockDb = createKnexMock(['paymentBatchEvents'])
+
+jest.mock('../../../app/database', () => ({
+  client: mockDb.knex,
+  transaction: mockDb.transaction,
+  close: mockDb.close,
+  ...mockDb.tables
 }))
+
+const { removePaymentBatchEvents } = require('../../../app/retention/remove-payment-batch-events')
 
 describe('removePaymentBatchEvents', () => {
   const agreementNumber = 'AGR123'
   const frn = 456789
   const schemeId = 10
-  const transaction = { id: 'transaction-object' }
+  const transaction = mockDb.trx
+
+  const batches = ['batch-1', 'batch-2']
+  const agreementNumbers = ['AGR123', 'AGR456']
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockDb.builder.resolves()
   })
 
-  test('calls db.paymentBatchEvents.destroy with agreementNumber in where when usesContractNumber is false or omitted', async () => {
-    await removePaymentBatchEvents(agreementNumber, frn, schemeId, false, transaction)
-
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledTimes(1)
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledWith({
-      where: { agreementNumber, frn, schemeId },
+  test('deletes by agreementNumber, frn and schemeId inside the transaction when usesContractNumber is false', async () => {
+    await removePaymentBatchEvents(
+      agreementNumber,
+      frn,
+      schemeId,
+      false,
+      batches,
+      agreementNumbers,
       transaction
+    )
+
+    expect(mockDb.tables.paymentBatchEvents).toHaveBeenCalledWith(transaction)
+    expect(mockDb.builder.where).toHaveBeenCalledWith({
+      agreementNumber,
+      frn,
+      schemeId
     })
+    expect(mockDb.builder.whereIn).not.toHaveBeenCalled()
+    expect(mockDb.builder.del).toHaveBeenCalledTimes(1)
   })
 
-  test('calls db.paymentBatchEvents.destroy with contractNumber in where when usesContractNumber is true', async () => {
-    await removePaymentBatchEvents(agreementNumber, frn, schemeId, true, transaction)
-
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledTimes(1)
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledWith({
-      where: { contractNumber: agreementNumber, frn, schemeId },
+  test('deletes by batchName and agreementNumber lists inside the transaction when usesContractNumber is true', async () => {
+    await removePaymentBatchEvents(
+      agreementNumber,
+      frn,
+      schemeId,
+      true,
+      batches,
+      agreementNumbers,
       transaction
-    })
+    )
+
+    expect(mockDb.tables.paymentBatchEvents).toHaveBeenCalledWith(transaction)
+    expect(mockDb.builder.whereIn).toHaveBeenCalledWith('batchName', batches)
+    expect(mockDb.builder.whereIn).toHaveBeenCalledWith('agreementNumber', agreementNumbers)
+    expect(mockDb.builder.where).toHaveBeenCalledWith({ frn, schemeId })
+    expect(mockDb.builder.del).toHaveBeenCalledTimes(1)
   })
 
-  test('calls db.paymentBatchEvents.destroy with undefined transaction if not provided, usesContractNumber false', async () => {
-    await removePaymentBatchEvents(agreementNumber, frn, schemeId, false)
+  test('runs on the pool when no transaction is provided and usesContractNumber is false', async () => {
+    await removePaymentBatchEvents(
+      agreementNumber,
+      frn,
+      schemeId,
+      false,
+      batches,
+      agreementNumbers
+    )
 
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledWith({
-      where: { agreementNumber, frn, schemeId },
-      transaction: undefined
-    })
+    expect(mockDb.tables.paymentBatchEvents).toHaveBeenCalledWith(undefined)
+    expect(mockDb.builder.del).toHaveBeenCalledTimes(1)
   })
 
-  test('calls db.paymentBatchEvents.destroy with undefined transaction if not provided, usesContractNumber true', async () => {
-    await removePaymentBatchEvents(agreementNumber, frn, schemeId, true)
+  test('runs on the pool when no transaction is provided and usesContractNumber is true', async () => {
+    await removePaymentBatchEvents(
+      agreementNumber,
+      frn,
+      schemeId,
+      true,
+      batches,
+      agreementNumbers
+    )
 
-    expect(db.paymentBatchEvents.destroy).toHaveBeenCalledWith({
-      where: { contractNumber: agreementNumber, frn, schemeId },
-      transaction: undefined
-    })
+    expect(mockDb.tables.paymentBatchEvents).toHaveBeenCalledWith(undefined)
+    expect(mockDb.builder.del).toHaveBeenCalledTimes(1)
   })
 
-  test('propagates errors from db.paymentBatchEvents.destroy', async () => {
-    const error = new Error('DB failure')
-    db.paymentBatchEvents.destroy.mockRejectedValue(error)
+  test('runs on the pool when the transaction is null', async () => {
+    await removePaymentBatchEvents(
+      agreementNumber,
+      frn,
+      schemeId,
+      false,
+      batches,
+      agreementNumbers,
+      null
+    )
 
-    await expect(removePaymentBatchEvents(agreementNumber, frn, schemeId, false, transaction)).rejects.toThrow('DB failure')
+    expect(mockDb.tables.paymentBatchEvents).toHaveBeenCalledWith(undefined)
+  })
+
+  test.each([
+    ['empty batches', [], agreementNumbers],
+    ['empty agreementNumbers', batches, []]
+  ])(
+    'returns without deleting when usesContractNumber is true and %s supplied',
+    async (_, testIds, testAgreementNumbers) => {
+      await removePaymentBatchEvents(
+        agreementNumber,
+        frn,
+        schemeId,
+        true,
+        testIds,
+        testAgreementNumbers,
+        transaction
+      )
+
+      expect(mockDb.tables.paymentBatchEvents).not.toHaveBeenCalled()
+      expect(mockDb.builder.del).not.toHaveBeenCalled()
+    }
+  )
+
+  test('propagates database errors', async () => {
+    mockDb.builder.rejects(new Error('DB failure'))
+
+    await expect(
+      removePaymentBatchEvents(
+        agreementNumber,
+        frn,
+        schemeId,
+        false,
+        batches,
+        agreementNumbers,
+        transaction
+      )
+    ).rejects.toThrow('DB failure')
   })
 })

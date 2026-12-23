@@ -1,6 +1,5 @@
-ARG PARENT_VERSION=3.0.8-node24.15.0
+ARG PARENT_VERSION=3.2.4-node24.22.1
 ARG PORT=3011
-ARG PORT_DEBUG=9229
 
 # Development
 FROM defradigital/node-development:${PARENT_VERSION} AS development
@@ -10,7 +9,7 @@ LABEL uk.gov.defra.ffc.parent-image=defradigital/node-development:${PARENT_VERSI
 ARG PORT
 ARG PORT_DEBUG
 ENV PORT ${PORT}
-EXPOSE ${PORT} ${PORT_DEBUG}
+EXPOSE ${PORT}
 
 COPY --chown=node:node package*.json ./
 RUN npm ci
